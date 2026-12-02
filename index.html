@@ -1458,6 +1458,7 @@
     document.querySelectorAll('.browser-only').forEach((el) => { el.style.display = w ? 'none' : ''; });
     if (w) $('speed').hidden = !$('speed').textContent;
     if (w && !wsReady) notice('Whisper is not running. Start it by double-clicking start.command (or running it in Terminal), then this page reconnects by itself. You can also switch Listening to the browser.');
+    else if (!w && SR && !speechWorks) notice('This browser blocks speech recognition (Brave, Opera, Vivaldi and Arc do). Open this page in Google Chrome or Microsoft Edge to listen. Typing references still works.');
     else if (!w && !SR) notice(STANDALONE ? 'This browser cannot listen. Open this page in Google Chrome or Microsoft Edge on a computer. Typing references still works.'
       : 'This browser has no built-in speech recognition. Use Whisper, or open this page in Google Chrome. Typing references still works.');
     else notice('');
@@ -1614,6 +1615,8 @@
 
   // ---------- engine 2: the browser's own speech recognition (needs internet, Chrome/Edge) ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Browsers built on Chrome's code but without Google's speech service have the feature but it never works.
+  const speechWorks = !(navigator.brave || /\b(OPR|Vivaldi)\//.test(navigator.userAgent) || getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title'));
   let rec = null;
   function startRec() {
     rec = new SR();
@@ -1632,7 +1635,8 @@
     rec.onerror = (e) => {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { stopListening(); notice('Microphone access was refused. Allow the microphone for this page, then press Start listening again.'); }
-      else if (e.error === 'network') notice('Browser listening needs an internet connection. Check the connection, or switch to Whisper.');
+      else if (e.error === 'network') notice(speechWorks ? 'Browser listening needs an internet connection. Check the connection' + (STANDALONE ? ', or use Google Chrome or Microsoft Edge.' : ', or switch to Whisper.')
+        : 'This browser blocks speech recognition. Open this page in Google Chrome or Microsoft Edge to listen.');
       else if (e.error === 'audio-capture') { stopListening(); notice('No microphone was found. Plug one in or choose an input device in your system settings.'); }
       setStatus('Problem: ' + e.error, 'err');
     };

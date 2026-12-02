@@ -241,6 +241,12 @@
           <select id="fAlign" aria-label="Alignment"><option value="center">Centred</option><option value="left">Left</option></select></div>
         <div class="f"><span>Shadow</span><label class="check"><input type="checkbox" id="fShadow"> Shadow behind letters (helps on pictures)</label></div>
         <p class="note">Long verses shrink to fit; Size is the biggest the text gets.</p>
+        <h3>Text area</h3>
+        <div class="f"><span>Top space</span><input type="range" id="areaTop" min="0" max="45" step="1" aria-label="Space above the text"><output id="areaTopV"></output></div>
+        <div class="f"><span>Bottom space</span><input type="range" id="areaBottom" min="0" max="45" step="1" aria-label="Space below the text"><output id="areaBottomV"></output></div>
+        <div class="f"><span>Side space</span><input type="range" id="areaSide" min="0" max="35" step="1" aria-label="Space at the sides"><output id="areaSideV"></output></div>
+        <div class="f"><span>Check</span><label class="check"><input type="checkbox" id="longTest"> Preview with the longest verse (Esther 8:9)</label></div>
+        <p class="note">The verse and reference stay inside the dashed box (shown while you move these) and shrink to fit it. Use it to keep text inside the frame of your picture and clear of a logo.</p>
         <h3>Reference (John 3:16 · KJV)</h3>
         <div class="f"><span>Size</span><input type="range" id="rSize" min="2" max="8" step="0.5" aria-label="Reference size"><output id="rSizeV"></output></div>
         <div class="f"><span>Colour</span><input type="color" id="refColor" aria-label="Reference colour"></div>
@@ -919,7 +925,8 @@
   };
   const RES = { '1920x1080': [1920, 1080], '1280x720': [1280, 720], '3840x2160': [3840, 2160], '1920x1200': [1920, 1200], '1024x768': [1024, 768], '1280x1024': [1280, 1024] };
   const LOOK0 = { kind: 'black', color: '#000000', text: '#ffffff', ref: '#e9b44c', dim: 45, copy: false, pic: '', vid: '',
-    font: 'georgia', weight: 400, size: 9, refSize: 4, align: 'center', shadow: false, hlStyle: 'marker', hlColor: '#ffd84d', res: 'auto' };
+    font: 'georgia', weight: 400, size: 9, refSize: 4, align: 'center', shadow: false, hlStyle: 'marker', hlColor: '#ffd84d', res: 'auto',
+    padT: 10, padB: 10, padX: 7 };   // Text area: space kept clear at the top, bottom (% of height) and sides (% of width)
   const cloneLook = (l) => Object.assign({}, l);
   let look = cloneLook(LOOK0);
   try { Object.assign(look, JSON.parse(store.get('look', '{}'))); } catch (e) {}
@@ -965,7 +972,7 @@
   const SLIDE_CSS = '.vcWrap{position:relative;overflow:hidden;background:#000}' +
     '.vcStage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden}' +
     '.vcStage>video,.vcStage>.vcDim{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}' +
-    '.vcBody{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:5.5% 7%;box-sizing:border-box}' +
+    '.vcBody{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box}' +
     '.vcT{line-height:1.3;overflow-wrap:break-word}' +
     '.vcT mark{background:transparent;color:inherit;border-radius:.12em;-webkit-box-decoration-break:clone;box-decoration-break:clone}' +
     '.vcR{letter-spacing:.03em}' +
@@ -1005,6 +1012,12 @@
     const body = st.querySelector('.vcBody'), t = st.querySelector('.vcT'), r = st.querySelector('.vcR'), c = st.querySelector('.vcC');
     const shadow = l.shadow ? '0 .04em .2em rgba(0,0,0,.9), 0 0 .5em rgba(0,0,0,.5)' : 'none';
     body.style.textAlign = l.align;
+    // Verses stay inside the Text area (say, inside the frame of a background picture) and shrink to fit it.
+    body.style.padding = (l.padT / 100) * H + 'px ' + (l.padX / 100) * W + 'px ' + (l.padB / 100) * H + 'px';
+    let area = st.querySelector('.vcArea');
+    if (!area) { area = doc.createElement('div'); area.className = 'vcArea'; st.appendChild(area); }
+    Object.assign(area.style, { position: 'absolute', pointerEvents: 'none', boxSizing: 'border-box', top: (l.padT / 100) * H + 'px', bottom: (l.padB / 100) * H + 'px',
+      left: (l.padX / 100) * W + 'px', right: (l.padX / 100) * W + 'px', border: Math.max(2, H / 300) + 'px dashed rgba(255,255,255,.8)', display: wrap.dataset.showArea ? '' : 'none' });
     Object.assign(t.style, { fontFamily: (FONTS[l.font] || FONTS.georgia)[1], fontWeight: l.weight, color: l.text, textShadow: shadow });
     Object.assign(r.style, { color: l.ref, font: '600 ' + (l.refSize / 100) * H + 'px system-ui, -apple-system, "Segoe UI", sans-serif', marginTop: H * 0.035 + 'px', textShadow: shadow });
     c.style.fontSize = H * 0.016 + 'px';
@@ -1024,7 +1037,10 @@
     c.textContent = l.copy || slide.must ? slide.copyright || '' : '';   // YouVersion's Bibles must always show their credit
     let fs = (l.size / 100) * H;                    // biggest size, then shrink until it fits
     t.style.fontSize = fs + 'px';
-    while (fs > H * 0.025 && body.scrollHeight > H + 1) { fs *= 0.95; t.style.fontSize = fs + 'px'; }
+    // Shrink until the verse and reference fit the Text area. (Centred text spills past the top as well as the
+    // bottom, which scrollHeight doesn't count, so measure the text itself.)
+    const room = H * (1 - (l.padT + l.padB) / 100), refH = () => r.offsetHeight + H * 0.035;
+    while (fs > H * 0.02 && t.offsetHeight + refH() > room + 1) { fs *= 0.95; t.style.fontSize = fs + 'px'; }
   }
   function currentSlide() {
     if (!live) return null;
@@ -1053,7 +1069,8 @@
     if (!$('lookWrap').hidden) paintSettings();
   }
   function paintSettings() {
-    const sample = liveSlide || { text: verseIn(42, 3, 16).text, ref: 'John 3:16  ·  ' + verseIn(42, 3, 16).ver, copyright: verseIn(42, 3, 16).copyright, must: verseIn(42, 3, 16).must, hl: new Set() };
+    const long = $('longTest').checked && { text: verseIn(16, 8, 9).text, ref: 'Esther 8:9  ·  ' + verseIn(16, 8, 9).ver, copyright: verseIn(16, 8, 9).copyright, must: verseIn(16, 8, 9).must, hl: new Set() };
+    const sample = long || liveSlide || { text: verseIn(42, 3, 16).text, ref: 'John 3:16  ·  ' + verseIn(42, 3, 16).ver, copyright: verseIn(42, 3, 16).copyright, must: verseIn(42, 3, 16).must, hl: new Set() };
     paintSlide($('draftView'), draft, sample, true);
     paintSlide($('liveView'), look, liveSlide, false);
     $('draftNote').textContent = JSON.stringify(draft) === JSON.stringify(look) ? '' : '● The preview has changes that are not live yet';
@@ -1071,6 +1088,7 @@
     $('refColor').value = l.ref;
     $('hlStyle').value = l.hlStyle; $('hlColor').value = l.hlColor;
     $('resSel').value = l.res;
+    [['areaTop', l.padT], ['areaBottom', l.padB], ['areaSide', l.padX]].forEach(([id, v]) => { $(id).value = v; $(id + 'V').textContent = v + '%'; });
     $('showCopy').checked = !!l.copy;
   }
   function draftChanged() { syncLookControls(); paintSettings(); }
@@ -1921,12 +1939,21 @@
     draftChanged();
   };
   const LOOK_INPUTS = { bgColor: 'color', bgDim: 'dim', fFamily: 'font', fWeight: 'weight', fSize: 'size', txtColor: 'text', fAlign: 'align',
-    rSize: 'refSize', refColor: 'ref', hlStyle: 'hlStyle', hlColor: 'hlColor', resSel: 'res' };
+    rSize: 'refSize', refColor: 'ref', hlStyle: 'hlStyle', hlColor: 'hlColor', resSel: 'res', areaTop: 'padT', areaBottom: 'padB', areaSide: 'padX' };
   Object.entries(LOOK_INPUTS).forEach(([id, k]) => $(id).addEventListener('input', () => {
     draft[k] = typeof LOOK0[k] === 'number' ? +$(id).value : $(id).value;
     if (id === 'bgColor') draft.kind = 'custom';
+    if (/^area/.test(id)) showArea();
     draftChanged();
   }));
+  // While the Text area sliders move, the settings preview shows the box the verse has to fit in.
+  let areaTimer = null;
+  function showArea() {
+    $('draftView').dataset.showArea = '1';
+    clearTimeout(areaTimer);
+    areaTimer = setTimeout(() => { delete $('draftView').dataset.showArea; paintSettings(); }, 2500);
+  }
+  $('longTest').onchange = () => { showArea(); paintSettings(); };
   $('fShadow').onchange = () => { draft.shadow = $('fShadow').checked; draftChanged(); };
   $('showCopy').onchange = () => { draft.copy = $('showCopy').checked; draftChanged(); };
   $('bgFile').onchange = () => { setPicture($('bgFile').files[0]); $('bgFile').value = ''; };

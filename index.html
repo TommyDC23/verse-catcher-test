@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.VC_STANDALONE = {"yv": "UkqpShtHhFf72xoFBX6sepiy4rpqFqpjHD3sE2Ge6nk5eijQ"};</script>
+<script>window.VC_STANDALONE = {"yv": "UkqpShtHhFf72xoFBX6sepiy4rpqFqpjHD3sE2Ge6nk5eijQ", "ab": "https://verse-catcher-relay.tommydreamchaser.workers.dev"};</script>
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -797,6 +797,10 @@
     const o = online[code], name = BIBLE[b][0] + ' ' + c;
     // Every online Bible goes through this computer's server, which holds the keys (so it works for every browser).
     const got = STANDALONE && o.src === 'youversion' ? yvChapter(o, b, c, ahead)
+      : STANDALONE && o.src === 'apibible'          // through the tester relay, which keeps the API.Bible key hidden
+      ? fetch(STANDALONE.ab + '/chapter?version=' + code + '&usfm=' + USFM[b] + '.' + c)
+          .then((r) => (r.ok ? r.json() : r.status === 404 ? { verses: {} } : null))
+          .then((j) => j && { verses: j.verses || {}, copyright: j.copyright || '', token: j.token, reported: !j.token })
       : byUsfm(o.src)
       ? fetch('online/' + o.src + '?version=' + code + '&usfm=' + USFM[b] + '.' + c + (ahead ? '&ahead=1' : ''))
           .then((r) => (r.ok ? r.json() : null))
@@ -820,7 +824,8 @@
   // Get a chapter ready in every connected online translation (so switching is instant), plus the next chapter.
   // YouVersion allows 200 requests an hour, so its Bibles are only fetched when chosen.
   function warmChapter(b, c) {
-    Object.keys(online).forEach((code) => { if (code === version || online[code].src !== 'youversion') fetchChapter(code, b, c); });
+    // The tester copy shares small monthly and hourly allowances, so it only fetches the chosen Bible.
+    Object.keys(online).forEach((code) => { if (code === version || (!STANDALONE && online[code].src !== 'youversion')) fetchChapter(code, b, c); });
     if (online[version] && BIBLE[b] && c < BIBLE[b][1].length) fetchChapter(version, b, c + 1, true);
   }
   function fetchVerse(code, b, c, v) {
@@ -1730,7 +1735,7 @@
     const got = Object.keys(online), k = d.keys;
     const saved = [k.apibible ? 'API.Bible key' : '', k.youversion ? 'YouVersion key' : '', k.esv ? 'ESV key' : '', k.nlt ? 'NLT key' : ''].filter(Boolean);
     $('apiStatus').textContent = (got.length ? 'Online: ' + got.join(', ') + '. Needs internet during the service.' : 'No online Bibles yet.')
-      + (STANDALONE ? ' From the YouVersion Platform.' : d.local ? (saved.length ? ' Saved on this computer: ' + saved.join(', ') + '.' : ' Add a key to get them.') : ' (Set up on the main computer.)')
+      + (STANDALONE ? ' From API.Bible and the YouVersion Platform.' : d.local ? (saved.length ? ' Saved on this computer: ' + saved.join(', ') + '.' : ' Add a key to get them.') : ' (Set up on the main computer.)')
       + (d.problems.length ? ' Problem: ' + d.problems.join('; ') + '.' : '');
     $('extraStatus').textContent = '';
     if (!quiet || d.problems.length) $('onlineRow').hidden = false;
@@ -1761,9 +1766,14 @@
   // Keys saved in this browser by older versions move to the main computer once, then leave the browser.
   if (STANDALONE) {
     document.querySelectorAll('#onlineRow2').forEach((el) => { el.hidden = true; });
-    (STANDALONE.yv ? yvList() : Promise.resolve([]))
-      .then((versions) => applyOnline({ versions, problems: [], local: false, keys: {} }, true))
-      .catch(() => applyOnline({ versions: [], problems: ['YouVersion could not be reached (internet?), so only the built-in Bibles are available'], local: false, keys: {} }, true));
+    const problems = [];
+    const yvP = STANDALONE.yv ? yvList().catch(() => { problems.push('YouVersion could not be reached'); return []; }) : Promise.resolve([]);
+    const abP = STANDALONE.ab ? fetch(STANDALONE.ab + '/list').then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
+      .then((j) => j.versions || []).catch(() => { problems.push('NKJV and NLT could not be reached'); return []; }) : Promise.resolve([]);
+    Promise.all([abP, yvP]).then(([ab, yv]) => {
+      const have = new Set(yv.map((v) => v.code));         // a Bible on both comes from YouVersion, sparing API.Bible's monthly allowance
+      applyOnline({ versions: ab.filter((v) => !have.has(v.code)).concat(yv), problems: problems.map((p) => p + ' (internet?)'), local: false, keys: {} }, true);
+    });
   } else (async () => {
     const old = { 'X-Apibible': store.get('apikey', ''), 'X-Esv': store.get('esvkey', ''), 'X-Nlt': store.get('nltkey', '') };
     const r = await fetch('online/list').then((x) => (x.ok ? x.json() : null)).catch(() => null);
